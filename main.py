@@ -1,36 +1,56 @@
-#!/usr/bin/env python3
-# SPDX-License-Identifier: MIT
-"""Write the final run-by-nobody text to /output/entry.txt.
+"""Penyalin entri untuk bounty Three Stamped Days.
 
-The entry text lives in entry.txt beside this file, copied word for
-word from the mechanism's final day-3 return. It is validated as
-UTF-8, 1 to 1000 characters, and not only whitespace before writing.
-OUTPUT_DIR redirects the output folder for local testing; in the
-make.fun sandbox it is unset, so the output is /output/entry.txt.
+Tugasnya sederhana dan sengaja dibatasi: baca entry.txt di folder
+yang sama, periksa keabsahan UTF-8 serta batas 1 sampai 1000
+karakter, lalu tulis teks yang sama persis ke folder output.
+Folder output bawaan adalah /output dan dapat dialihkan lewat
+variabel lingkungan OUTPUT_DIR ketika menguji di mesin lokal.
 """
-import os
 
-MAX_CHARS = 1000
+import os
+import sys
+from pathlib import Path
 
 
 def main():
-    here = os.path.dirname(os.path.abspath(__file__))
-    with open(os.path.join(here, "entry.txt"), "rb") as f:
-        raw = f.read()
-    text = raw.decode("utf-8")
-    if not 1 <= len(text) <= MAX_CHARS:
-        raise SystemExit(f"entry must be 1-{MAX_CHARS} characters, got {len(text)}")
-    if not text.strip():
-        raise SystemExit("entry is only whitespace")
-    out_dir = os.environ.get("OUTPUT_DIR", "/output")
-    os.makedirs(out_dir, exist_ok=True)
-    tmp = os.path.join(out_dir, "entry.txt.tmp")
-    with open(tmp, "wb") as f:
-        f.write(raw)
-        f.flush()
-        os.fsync(f.fileno())
-    os.replace(tmp, os.path.join(out_dir, "entry.txt"))
+    base = Path(__file__).resolve().parent
+    entry_path = base / "entry.txt"
+
+    try:
+        payload = entry_path.read_bytes()
+    except OSError as exc:
+        print(f"Three Stamped Days: gagal membaca entry.txt: {exc}", file=sys.stderr)
+        return 1
+
+    try:
+        entry = payload.decode("utf-8", errors="strict")
+    except UnicodeDecodeError:
+        print("Three Stamped Days: entry.txt harus UTF-8 ketat", file=sys.stderr)
+        return 1
+
+    size = len(entry)
+    if size < 1 or size > 1000:
+        print(
+            f"Three Stamped Days: entry {size} karakter, di luar 1-1000",
+            file=sys.stderr,
+        )
+        return 1
+    if entry.strip() == "":
+        print("Three Stamped Days: entry hanya whitespace", file=sys.stderr)
+        return 1
+
+    destination_dir = Path(os.getenv("OUTPUT_DIR") or "/output")
+    destination_dir.mkdir(parents=True, exist_ok=True)
+    destination = destination_dir / "entry.txt"
+    # Penulisan atomik: siapkan salinan lengkap di nama sementara,
+    # atur izinnya, baru pindahkan menimpa tujuan akhir.
+    temporary = destination_dir / ".entry.tmp"
+    with temporary.open("w", encoding="utf-8", newline="") as handle:
+        handle.write(entry)
+    os.chmod(temporary, 0o644)
+    temporary.replace(destination)
+    return 0
 
 
 if __name__ == "__main__":
-    main()
+    sys.exit(main())
